@@ -23,6 +23,7 @@
 #include "romfs.h"
 #include "discord.h"
 #include "relay.h"
+#include "ywo_client.h"
 
 static int open_, sel, confirm, choice;
 static int focus;             /* 0 the side panel, 1 the page it shows (Settings) */
@@ -911,7 +912,17 @@ static void perf_page_action(int a) {
 /* ---- the Online tab (owner, 2026-11-19, the "Cards" layout): our servers with their ping, Ark Swap's and Blasters'
  * Public / Private switch and code, the profile (player name, Discord status). Its controls in order (orow); a code
  * is passed over while its switch says Public, Discord status while it can't be used. */
-enum { ON_SERVER0, ON_SERVER1, ON_SWAP, ON_SWAP_CODE, ON_BLAST, ON_BLAST_CODE, ON_NAME, ON_DISCORD, ON_ITEMS };
+enum { ON_SERVER0, ON_SERVER1, ON_SWAP, ON_SWAP_CODE, ON_BLAST, ON_BLAST_CODE, ON_NAME, ON_DISCORD, ON_MMO, ON_ITEMS };
+static char mmo_login_name[32];
+static void mmo_password_done(const char *password) {
+    ywo_client_connect(mmo_login_name, password);
+    memset(mmo_login_name, 0, sizeof mmo_login_name);
+}
+static void mmo_username_done(const char *username) {
+    if (!username || strlen(username) < 3 || strlen(username) > 24) { toast("Username must be 3 to 24 characters."); return; }
+    snprintf(mmo_login_name, sizeof mmo_login_name, "%s", username);
+    gamemenu_name_edit("Yo-Kai World Online - password", 128, "", "", mmo_password_done);
+}
 
 /* in a room of Ark Swap or Blasters (hosting or joined, ldn.c): the server, the room settings and the name are locked
  * until the game leaves it. Before a room (the start screen, the room list) a change drops the relay's connection, so
@@ -3313,7 +3324,7 @@ static void draw_online_page(const UiCanvas *c, const GameMenuInfo *in) {
     y += ha + 20;
 
     /* the profile: the name the others see, and Discord status */
-    float hp = 18 + lh + 10 + 52 + 20;
+    float hp = 18 + lh + 10 + 52 + 8 + 44 + 12;
     online_card(c, x, y, w, hp, "Profile", lh);
     float py = y + 18 + lh + 10, px = x + 24;
     ui_text_in(c, UI_GOTHIC_700, 15, px, py, 0, 52, 0, "Player name", locked ? MUTED : PLUM);
@@ -3322,6 +3333,16 @@ static void draw_online_page(const UiCanvas *c, const GameMenuInfo *in) {
     float dx = x + w - 24 - 250;
     ui_text_in(c, UI_GOTHIC_700, 15, dx - 140, py, 0, 52, 0, "Discord status", doff ? MUTED : PLUM);
     online_switch(c, dx, py, 250, "Off", "On", discord_enabled(), ON_DISCORD, doff);
+    float my = py + 52 + 8;
+    char mmo_status[160], mmo_button[20];
+    ywo_client_status(mmo_status, sizeof mmo_status);
+    snprintf(mmo_button, sizeof mmo_button, "%s", ywo_client_connected() ? "Disconnect" : "Connect");
+    ui_text_in(c, UI_GOTHIC_700, 15, px, my, 220, 44, 0, "Yo-Kai World Online", PLUM);
+    ui_text_in(c, UI_GOTHIC_500, 14, px + 230, my, 500, 44, 0, mmo_status, MUTED);
+    float mbw = ui_text_w(UI_ROUNDED_800, 15, mmo_button) + 32, mbx = x + w - 24 - mbw;
+    ui_box(c, mbx, my + 3, mbw, 38, 9, SOFT, 2, LINE);
+    ui_text_in(c, UI_ROUNDED_800, 15, mbx, my + 3, mbw, 38, 1, mmo_button, PLUM);
+    hit_add(mbx, my + 3, mbw, 38, HIT_ON_ITEM, ON_MMO, -1);
 }
 
 /* A gold button (page 2's Send, page 1's Next) or a white one; ringed where the focus is. Returns its width. */
