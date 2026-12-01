@@ -458,7 +458,9 @@ static void prompt_close(int how) {
         void (*done)(const char *) = prompt_done;
         prompt_done = NULL;
         __atomic_store_n(&prompting, 0, __ATOMIC_RELEASE);
+        int was_password = !strcmp(prompt_label, "Password");
         if (how == 1) done(prompt_answer);
+        if (was_password) { memset(prompt_answer, 0, sizeof prompt_answer); textin_clear(&prompt_text); }
         if (__atomic_exchange_n(&prompt_to_panel, 0, __ATOMIC_ACQ_REL)) {  /* begun from the old F1 panel: back to it */
             __atomic_store_n(&open_, 0, __ATOMIC_RELEASE);
             settings_legacy_show(0);
@@ -931,7 +933,7 @@ static void mmo_username_done(const char *username) {
 static int online_locked(void) { return ldn_in_room(); }
 
 static int online_enabled(int i) {
-    if (i != ON_DISCORD && online_locked()) return 0;
+    if (i != ON_DISCORD && i != ON_MMO && online_locked()) return 0;
     if (i == ON_SWAP_CODE) return settings_online_private(0);
     if (i == ON_BLAST_CODE) return settings_online_private(1);
     if (i == ON_DISCORD) return discord_disabled() == NULL;
