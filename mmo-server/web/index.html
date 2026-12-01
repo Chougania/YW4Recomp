@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111126">
+  <meta name="description" content="Portail officiel de Yo-Kai World Online : crée ton compte et retrouve les joueurs en jeu.">
+  <title>Yo-Kai World Online — Portail des joueurs</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Yo-Kai World Online, accueil">
+      <span class="brand-mark">妖</span><span><strong>YO-KAI WORLD</strong><small>ONLINE</small></span>
+    </a>
+    <div class="top-actions">
+      <span class="server-status"><i id="status-dot"></i><span id="status-label">Connexion au serveur…</span></span>
+      <a class="text-link" href="https://github.com/Chougania/YW4Recomp" target="_blank" rel="noreferrer">Projet GitHub ↗</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="intro">
+      <div class="eyebrow"><span></span> UN SEUL MONDE · DES MILLIERS DE RENCONTRES</div>
+      <h1>Le monde des<br><em>Yo-kai</em> t'attend.</h1>
+      <p class="lead">Crée ton compte ici, puis connecte-toi directement depuis le jeu pour rejoindre les autres joueurs dans la ville partagée.</p>
+      <div class="feature-list">
+        <div><span class="feature-icon">✦</span><span><b>Un compte unique</b><small>Le même identifiant sur le site et en jeu.</small></span></div>
+        <div><span class="feature-icon">⌁</span><span><b>Une ville commune</b><small>Retrouve les joueurs connectés en temps réel.</small></span></div>
+        <div><span class="feature-icon">◇</span><span><b>Ton aventure reste la tienne</b><small>La progression de l'histoire reste personnelle.</small></span></div>
+      </div>
+      <div class="world-note"><span class="note-star">✧</span><span><b>À savoir</b><small>Chaque joueur doit posséder ses propres fichiers de jeu. Le portail ne distribue aucun fichier du jeu.</small></span></div>
+    </section>
+
+    <section class="panel" aria-live="polite">
+      <div id="auth-view">
+        <div class="panel-heading">
+          <div class="panel-kicker">PORTAIL JOUEUR</div>
+          <h2 id="form-title">Bienvenue, voyageur.</h2>
+          <p id="form-subtitle">Connecte-toi pour retrouver ton compte.</p>
+        </div>
+        <div class="tabs" role="tablist">
+          <button class="tab active" id="login-tab" type="button" role="tab" aria-selected="true">Connexion</button>
+          <button class="tab" id="register-tab" type="button" role="tab" aria-selected="false">Créer un compte</button>
+        </div>
+        <form id="auth-form">
+          <label for="username">Identifiant joueur</label>
+          <div class="field"><span class="field-icon">◎</span><input id="username" name="username" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_-]+" placeholder="Ex. Joueur01" required></div>
+          <label for="password">Mot de passe</label>
+          <div class="field"><span class="field-icon">⌑</span><input id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" placeholder="12 caractères minimum" required><button class="reveal" id="toggle-password" type="button" aria-label="Afficher le mot de passe">◉</button></div>
+          <p class="hint" id="password-hint">Utilise le mot de passe de ton compte Yo-Kai World Online.</p>
+          <div class="error" id="form-error" role="alert" hidden></div>
+          <button class="submit" id="submit-button" type="submit"><span id="submit-label">Se connecter</span><span>→</span></button>
+        </form>
+        <p class="legal">En continuant, tu acceptes de respecter les règles de la communauté.</p>
+      </div>
+
+      <div id="profile-view" hidden>
+        <div class="profile-top">
+          <div class="avatar">妖</div>
+          <div><div class="panel-kicker">TON ESPACE JOUEUR</div><h2 id="profile-name">Joueur</h2><p class="online-tag"><i></i> Compte reconnu</p></div>
+        </div>
+        <div class="profile-card">
+          <span>IDENTIFIANT DU COMPTE</span><code id="profile-id">—</code>
+          <span>DATE DE CRÉATION</span><b id="profile-created">—</b>
+          <span>STATUT</span><b class="good">Prêt pour la connexion en jeu</b>
+        </div>
+        <div class="game-tip"><b>Prochaine étape</b><p>Lance Yo-Kai Watch 4 Recomp, ouvre le menu <strong>Online</strong>, puis connecte-toi avec ton identifiant et ton mot de passe.</p></div>
+        <button class="submit" id="logout-button" type="button"><span>Se déconnecter</span><span>↗</span></button>
+      </div>
+      <div class="panel-footer"><span>YO-KAI WORLD ONLINE</span><span>VERSION 0.2</span></div>
+    </section>
+  </main>
+  <footer class="footer"><span>Un projet communautaire indépendant.</span><span>Les comptes du site et du jeu utilisent le même serveur.</span></footer>
+</body>
+</html>
