@@ -246,7 +246,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState, account_id: Strin
         x: 0.0, y: 0.0, z: 0.0
     };
     state.players.write().await.insert(player_id.clone(), presence.clone());
-    let welcome = ServerMessage::Welcome { player_id: player_id.clone(), username, zone_id, players: snapshot };
+    let welcome = ServerMessage::Welcome { player_id: player_id.clone(), username, zone_id: zone_id.clone(), players: snapshot };
     if send_message(&mut socket, &welcome).await.is_err() {
         state.players.write().await.remove(&player_id);
         return;
