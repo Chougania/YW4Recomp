@@ -45,6 +45,7 @@ static char current_user[32], state_text[160] = "Not connected";
 static char session_token[256];
 static YSocket active_socket = Y_INVALID;
 static char pending_user[32], pending_password[129];
+static int ignore_own_join;
 
 static void set_status(const char *s) {
     host_lock(&state_lock);
@@ -160,7 +161,7 @@ static YSocket websocket_connect(const char *token) {
     int n = snprintf(req, sizeof req,
         "GET /api/v1/world/ws HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n"
         "Upgrade: websocket\r\nConnection: Upgrade\r\n"
-        "Sec-WebSocket-Key: eW93b3JsZG9ubGluZS1sb2NhbA==\r\n"
+        "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
         "Sec-WebSocket-Version: 13\r\nAuthorization: Bearer %s\r\n\r\n", token);
     if (n <= 0 || (size_t)n >= sizeof req || send_all(s, req, (size_t)n)) { y_close(s); return Y_INVALID; }
     memset(req, 0, sizeof req);
