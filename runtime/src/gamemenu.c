@@ -3346,7 +3346,11 @@ static void draw_online_page(const UiCanvas *c, const GameMenuInfo *in) {
     char mmo_status[160], mmo_button[20];
     ywo_client_status(mmo_status, sizeof mmo_status);
     snprintf(mmo_button, sizeof mmo_button, "%s", ywo_client_connected() ? "Disconnect" : "Connect");
-    if (ywo_client_connected()) snprintf(mmo_status, sizeof mmo_status, "Connected · %d player(s)", ywo_client_player_count());
+    if (ywo_client_connected()) {
+        char roster[112];
+        ywo_client_roster(roster, sizeof roster);
+        snprintf(mmo_status, sizeof mmo_status, "%d player(s): %s", ywo_client_player_count(), roster);
+    }
     ui_text_in(c, UI_GOTHIC_700, 15, px, my, 220, 44, 0, "Yo-Kai World Online", PLUM);
     ui_text_in(c, UI_GOTHIC_500, 14, px + 230, my, 500, 44, 0, mmo_status, MUTED);
     float mbw = ui_text_w(UI_ROUNDED_800, 15, mmo_button) + 32, mbx = x + w - 24 - mbw;
