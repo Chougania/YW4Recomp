@@ -2,7 +2,7 @@
 
 ## Implemented prototype
 
-The game overlay's **Online** page now has a separate Yo-Kai World Online control. It asks for the website username and password, masks the password field, calls the account login API on a background host thread, opens an authenticated WebSocket, and shows the connection state and number of players. The client clears the password field after submission, keeps the bearer token in memory, and requests logout when the connection ends.
+The game overlay's **Online** page now has a separate Yo-Kai World Online control. It asks for the website username and password, masks the password field, calls the account login API on a background host thread, opens an authenticated WebSocket, and shows the connection state, player count and connected usernames. The client clears the password field after submission, keeps the bearer token in memory, and requests logout when the connection ends.
 
 The native client source is `runtime/src/ywo_client.c/.h`; `recomp/build.py` already compiles every `runtime/src/*.c` file and the runtime already links the platform socket library.
 
@@ -16,7 +16,7 @@ The native client source is `runtime/src/ywo_client.c/.h`; `recomp/build.py` alr
 2. Create an account on `http://127.0.0.1:8080/` (the site requires a password of at least 12 characters).
 3. Build the game from the repository root using the normal YW4 Recomp build steps.
 4. Open the in-game overlay, choose **Online**, scroll to **Yo-Kai World Online**, choose **Connect**, and enter the same username and password.
-5. Start a second game process and connect another account. The player count should update as clients join and leave.
+5. Start a second game process and connect a different account (each account currently represents one player). The roster should update as clients join and leave.
 
 ## Current limitations
 
