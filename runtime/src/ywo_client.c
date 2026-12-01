@@ -48,6 +48,7 @@ static char pending_user[32], pending_password[129];
 static int ignore_own_join;
 static uint8_t ws_initial[4096];
 static size_t ws_initial_len, ws_initial_pos;
+static HostLock ws_send_lock = HOST_LOCK_INIT;
 
 static void set_status(const char *s) {
     host_lock(&state_lock);
@@ -211,7 +212,10 @@ static int ws_send_text(YSocket s, const char *text) {
     frame[0] = 0x81; frame[1] = (uint8_t)(0x80 | n);
     memcpy(frame + 2, mask, 4);
     for (size_t i = 0; i < n; i++) frame[6 + i] = (uint8_t)text[i] ^ mask[i & 3];
-    return send_all(s, frame, 6 + n);
+    host_lock(&ws_send_lock);
+    int result = send_all(s, frame, 6 + n);
+    host_unlock(&ws_send_lock);
+    return result;
 }
 static int ws_recv_all(YSocket s, void *data, size_t n) {
     uint8_t *p = data;
