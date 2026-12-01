@@ -302,9 +302,13 @@ void ywo_client_connect(const char *username, const char *password) {
     if (worker_active) { host_unlock(&state_lock); set_status("A connection is already running."); return; }
     snprintf(pending_user, sizeof pending_user, "%s", username);
     snprintf(pending_password, sizeof pending_password, "%s", password);
-    should_stop = 0;
+    __atomic_store_n(&should_stop, 0, __ATOMIC_RELEASE);
+    worker_active = 1;
     host_unlock(&state_lock);
-    if (host_thread_start(ywo_worker, NULL, 1 << 16)) set_status("Could not start the network thread.");
+    if (host_thread_start(ywo_worker, NULL, 1 << 16)) {
+        host_lock(&state_lock); worker_active = 0; memset(pending_password, 0, sizeof pending_password); host_unlock(&state_lock);
+        set_status("Could not start the network thread.");
+    }
 }
 void ywo_client_disconnect(void) {
     __atomic_store_n(&should_stop, 1, __ATOMIC_RELEASE);
