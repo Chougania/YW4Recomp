@@ -22,8 +22,14 @@ const TEST_ZONE: &str = "sakura_ordinary_street";
 #[derive(Clone)]
 struct AppState {
     db: SqlitePool,
-    events: broadcast::Sender<String>,
+    events: broadcast::Sender<WorldEvent>,
     players: Arc<RwLock<HashMap<String, PlayerPresence>>>,
+}
+
+#[derive(Clone)]
+struct WorldEvent {
+    zone_id: String,
+    message: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -79,7 +85,7 @@ async fn main() {
         .expect("Could not connect to SQLite");
     initialize_database(&db).await.expect("Database initialization failed");
 
-    let (events, _) = broadcast::channel(512);
+    let (events, _) = broadcast::channel::<WorldEvent>(1024);
     let state = AppState { db, events, players: Arc::new(RwLock::new(HashMap::new())) };
     let app = Router::new()
         .route("/health", get(health))
@@ -245,7 +251,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState, account_id: Strin
         state.players.write().await.remove(&player_id);
         return;
     }
-    broadcast(&state, &ServerMessage::PlayerJoined { player: presence });
+    broadcast(&state, &zone_id, &ServerMessage::PlayerJoined { player: presence });
 
     loop {
         tokio::select! {
@@ -267,7 +273,7 @@ async fn handle_socket(mut socket: WebSocket, state: AppState, account_id: Strin
                                 p.x=x; p.y=y; p.z=z; Some(p.clone())
                             } else { None }
                         };
-                        if let Some(player) = changed { broadcast(&state, &ServerMessage::PlayerMoved { player }); }
+                        if let Some(player) = changed { broadcast(&state, &zone_id, &ServerMessage::PlayerMoved { player }); }
                     }
                     Err(_) => {
                         let err = ServerMessage::Error { message: "Invalid JSON message.".into() };
@@ -279,14 +285,17 @@ async fn handle_socket(mut socket: WebSocket, state: AppState, account_id: Strin
                 _ => {}
             },
             event = receiver.recv() => match event {
-                Ok(json) => if socket.send(Message::Text(json.into())).await.is_err() { break; },
+                Ok(event) if event.zone_id == zone_id => {
+                    if socket.send(Message::Text(event.message.into())).await.is_err() { break; }
+                },
+                Ok(_) => {},
                 Err(broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(broadcast::error::RecvError::Closed) => break,
             }
         }
     }
     state.players.write().await.remove(&player_id);
-    broadcast(&state, &ServerMessage::PlayerLeft { player_id });
+    broadcast(&state, &zone_id, &ServerMessage::PlayerLeft { player_id });
 }
 
 async fn send_message(socket: &mut WebSocket, message: &ServerMessage) -> Result<(), axum::Error> {
@@ -294,8 +303,10 @@ async fn send_message(socket: &mut WebSocket, message: &ServerMessage) -> Result
     socket.send(Message::Text(json.into())).await
 }
 
-fn broadcast(state: &AppState, message: &ServerMessage) {
-    if let Ok(json) = serde_json::to_string(message) { let _ = state.events.send(json); }
+fn broadcast(state: &AppState, zone_id: &str, message: &ServerMessage) {
+    if let Ok(json) = serde_json::to_string(message) {
+        let _ = state.events.send(WorldEvent { zone_id: zone_id.to_string(), message: json });
+    }
 }
 
 fn api_error(status: StatusCode, message: &str) -> (StatusCode, Json<ApiError>) {
