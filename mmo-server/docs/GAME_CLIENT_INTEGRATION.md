@@ -1,55 +1,27 @@
-# Native game login and MMO client integration
+# Native Yo-Kai World Online client
 
-## Current state
+## Implemented prototype
 
-The website and Rust API provide account creation, login, bearer sessions and an authenticated WebSocket. The server currently keeps a prototype presence in one test zone (`sakura_ordinary_street`) and relays player join, movement and leave events only to connections in that zone.
+The game overlay's **Online** page now has a separate Yo-Kai World Online control. It asks for the website username and password, masks the password field, calls the account login API on a background host thread, opens an authenticated WebSocket, and shows the connection state and number of players. The client clears the password field after submission, keeps the bearer token in memory, and requests logout when the connection ends.
 
-**The native game client is not implemented yet.** The runtime must not be described as MMO-connected until the native transport and in-game UI have been built and tested.
+The native client source is `runtime/src/ywo_client.c/.h`; `recomp/build.py` already compiles every `runtime/src/*.c` file and the runtime already links the platform socket library.
 
-## Player flow
+## Security boundary: local prototype only
 
-1. The player creates an account on the website.
-2. In the game's separate Yo-Kai World Online page, the player enters the same username and password.
-3. The native client sends `POST /api/v1/auth/login` with JSON `{"username":"...","password":"..."}`.
-4. It keeps the returned bearer token in memory only (never save the password or token to the game save).
-5. It opens `wss://<server>/api/v1/world/ws` with `Authorization: Bearer <token>`.
-6. The server sends `welcome` with the player's id, username, zone id and the existing players in that zone.
-7. The client sends movement updates as JSON `{"type":"move","x":1.0,"y":0.0,"z":2.0}`. It handles `player_joined`, `player_moved`, `player_left`, `pong` and `error`.
-8. On logout, send `POST /api/v1/auth/logout` with the same bearer token and close the WebSocket.
+**This transport is intentionally limited to `127.0.0.1:8080`.** It uses plain HTTP and WebSocket because the development server currently listens on loopback without TLS. It must not be pointed at a public or remote server. Remote play requires certificate-verified HTTPS/WSS (for example via WinHTTP on Windows and a supported TLS/WebSocket library on Linux) before changing this restriction.
 
-## WebSocket protocol
+## Test
 
-Client messages:
-- `{"type":"ping"}`
-- `{"type":"move","x":0.0,"y":0.0,"z":0.0}`
+1. Build and run the MMO server from `mmo-server` with `cargo run`.
+2. Create an account on `http://127.0.0.1:8080/` (the site requires a password of at least 12 characters).
+3. Build the game from the repository root using the normal YW4 Recomp build steps.
+4. Open the in-game overlay, choose **Online**, scroll to **Yo-Kai World Online**, choose **Connect**, and enter the same username and password.
+5. Start a second game process and connect another account. The player count should update as clients join and leave.
 
-Server messages:
-- `{"type":"welcome","player_id":"...","username":"...","zone_id":"...","players":[...]}`
-- `{"type":"player_joined","player":{...}}`
-- `{"type":"player_moved","player":{...}}`
-- `{"type":"player_left","player_id":"..."}`
-- `{"type":"pong"}`
-- `{"type":"error","message":"..." }`
+## Current limitations
 
-Coordinates are prototype host-world coordinates, not yet converted from the game's actual world coordinate system. The server currently accepts finite values in the range [-10000, 10000].
-
-## Runtime integration constraints
-
-- The Online page in `runtime/src/gamemenu.c` currently belongs to the existing LDN/relay, Ark Swap, Blasters and Discord features. Add a distinct MMO section; do not repurpose those controls.
-- Do not modify `runtime/src/ldn.c` or `runtime/src/relay.c`.
-- Runtime sources are compiled from `runtime/src/*.c` by `recomp/build.py`.
-- The runtime has host socket emulation for the guest's LDN sockets, not a general HTTPS/TLS HTTP client.
-- A supported TLS + HTTP + WebSocket transport must be integrated for both Windows and Linux, including certificate verification and build/link/runtime library deployment. Plain HTTP or an unverified TLS connection is not acceptable for a remote server.
-- Network work must run off the game/render thread. Pass results to the UI through a thread-safe state object.
-- Passwords must be cleared immediately after login; tokens must be held only in memory and revoked on logout.
-- Do not log credentials, bearer tokens or full authorization headers.
-
-## Remaining implementation and verification
-
-1. Select and pin a cross-platform TLS/HTTP/WebSocket dependency and wire its Windows/Linux build and runtime deployment into `recomp/build.py`.
-2. Add a dedicated native module (for example `runtime/src/ywo_client.c/.h`) with a worker thread, login/logout, WebSocket receive loop and bounded message queue.
-3. Add a separate Yo-Kai World Online page to the game menu with username/password prompts, connection status and player list.
-4. Convert the game's actual player transform into the server's world-coordinate format and apply remote player transforms on the game thread.
-5. Test two game processes in the same zone, disconnect/reconnect, invalid credentials, network loss and token revocation on Windows and Linux.
-
-Until these steps are completed and tested, the MMO works only in the server prototype and not from inside the game.
+- The client uses a loopback-only prototype transport; TLS and remote-server support are not implemented.
+- Presence and join/leave events are synchronized. The server accepts movement messages, and the native client exposes `ywo_client_move(x, y, z)`, but the actual game-player transform has not yet been hooked up to this function.
+- Remote 3D player models, animation, collision, avatar selection and actual in-world rendering are not implemented yet; the current UI reports the connected player count.
+- The server currently assigns every client to `sakura_ordinary_street`; zone/area mapping from the game's current scene remains to be implemented.
+- Ark Swap, Blasters, LDN and Relay are kept separate and are not changed by this client.
