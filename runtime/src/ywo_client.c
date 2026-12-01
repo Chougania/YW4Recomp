@@ -223,12 +223,14 @@ static int ws_read_text(YSocket s, char *out, size_t cap) {
 static void consume_event(const char *json) {
     if (strstr(json, "\"type\":\"welcome\"")) {
         int count = 0;
+        __atomic_store_n(&ignore_own_join, 1, __ATOMIC_RELEASE);
         const char *p = strstr(json, "\"players\":[");
         if (p) while ((p = strstr(p, "\"player_id\""))) { count++; p += 11; }
         host_lock(&state_lock); player_count = count + 1; is_connected = 1;
         snprintf(state_text, sizeof state_text, "Connected to Sakura Ordinary Street");
         host_unlock(&state_lock);
     } else if (strstr(json, "\"type\":\"player_joined\"")) {
+        if (__atomic_exchange_n(&ignore_own_join, 0, __ATOMIC_ACQ_REL)) return;
         host_lock(&state_lock); player_count++; host_unlock(&state_lock);
     } else if (strstr(json, "\"type\":\"player_left\"")) {
         host_lock(&state_lock); if (player_count > 1) player_count--; host_unlock(&state_lock);
