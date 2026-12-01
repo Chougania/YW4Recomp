@@ -45,7 +45,7 @@ static char current_user[32], state_text[160] = "Not connected";
 static char session_token[256];
 static YSocket active_socket = Y_INVALID;
 static char pending_user[32], pending_password[129];
-static int ignore_own_join;
+static char own_player_id[64];
 static uint8_t ws_initial[4096];
 static size_t ws_initial_len, ws_initial_pos;
 static HostLock ws_send_lock = HOST_LOCK_INIT;
@@ -246,14 +246,15 @@ static int ws_read_text(YSocket s, char *out, size_t cap) {
 static void consume_event(const char *json) {
     if (strstr(json, "\"type\":\"welcome\"")) {
         int count = 0;
-        __atomic_store_n(&ignore_own_join, 1, __ATOMIC_RELEASE);
+        json_string(json, "player_id", own_player_id, sizeof own_player_id);
         const char *p = strstr(json, "\"players\":[");
         if (p) while ((p = strstr(p, "\"player_id\""))) { count++; p += 11; }
         host_lock(&state_lock); player_count = count + 1; is_connected = 1;
         snprintf(state_text, sizeof state_text, "Connected to Sakura Ordinary Street");
         host_unlock(&state_lock);
     } else if (strstr(json, "\"type\":\"player_joined\"")) {
-        if (__atomic_exchange_n(&ignore_own_join, 0, __ATOMIC_ACQ_REL)) return;
+        char joined_id[64];
+        if (!json_string(json, "player_id", joined_id, sizeof joined_id) && !strcmp(joined_id, own_player_id)) return;
         host_lock(&state_lock); player_count++; host_unlock(&state_lock);
     } else if (strstr(json, "\"type\":\"player_left\"")) {
         host_lock(&state_lock); if (player_count > 1) player_count--; host_unlock(&state_lock);
