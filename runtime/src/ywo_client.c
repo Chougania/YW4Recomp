@@ -153,28 +153,28 @@ static int http_login(const char *username, const char *password, char *token, s
     memset(response, 0, sizeof response);
     return result;
 }
-static int websocket_connect(const char *token) {
+static YSocket websocket_connect(const char *token) {
     YSocket s = connect_loopback();
-    if (s == Y_INVALID) return -1;
+    if (s == Y_INVALID) return Y_INVALID;
     char req[1024], response[4096];
     int n = snprintf(req, sizeof req,
         "GET /api/v1/world/ws HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n"
         "Upgrade: websocket\r\nConnection: Upgrade\r\n"
         "Sec-WebSocket-Key: eW93b3JsZG9ubGluZS1sb2NhbA==\r\n"
         "Sec-WebSocket-Version: 13\r\nAuthorization: Bearer %s\r\n\r\n", token);
-    if (n <= 0 || (size_t)n >= sizeof req || send_all(s, req, (size_t)n)) { y_close(s); return -1; }
+    if (n <= 0 || (size_t)n >= sizeof req || send_all(s, req, (size_t)n)) { y_close(s); return Y_INVALID; }
     memset(req, 0, sizeof req);
     int got = 0;
     while (got < (int)sizeof response - 1) {
         int k = y_recv(s, response + got, (int)sizeof response - got - 1);
-        if (k <= 0) { y_close(s); return -1; }
+        if (k <= 0) { y_close(s); return Y_INVALID; }
         got += k; response[got] = 0;
         if (strstr(response, "\r\n\r\n")) break;
     }
     int ok = strstr(response, " 101 ") != NULL;
     memset(response, 0, sizeof response);
-    if (!ok) { y_close(s); return -1; }
-    return (int)(uintptr_t)s;
+    if (!ok) { y_close(s); return Y_INVALID; }
+    return s;
 }
 static int ws_send_text(YSocket s, const char *text) {
     size_t n = strlen(text);
@@ -240,9 +240,8 @@ static void ywo_worker(void *unused) {
     host_unlock(&state_lock);
     set_status("Opening world connection...");
     {
-        int raw = websocket_connect(token);
-        YSocket s = (YSocket)(uintptr_t)raw;
-        if (raw < 0) { set_status("Login succeeded, but the world connection failed."); goto revoke; }
+        YSocket s = websocket_connect(token);
+        if (s == Y_INVALID) { set_status("Login succeeded, but the world connection failed."); goto revoke; }
         host_lock(&state_lock); active_socket = s; host_unlock(&state_lock);
         set_status("Waiting for world...");
         while (!stopping()) {
