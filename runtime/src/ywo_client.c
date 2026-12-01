@@ -315,7 +315,8 @@ static void ywo_worker(void *unused) {
     snprintf(username, sizeof username, "%s", pending_user);
     snprintf(password, sizeof password, "%s", pending_password);
     memset(pending_password, 0, sizeof pending_password);
-    should_stop = 0; worker_active = 1; is_connected = 0; player_count = 0;
+    worker_active = 1; is_connected = 0; player_count = 0;
+    memset(player_ids, 0, sizeof player_ids); memset(player_names, 0, sizeof player_names);
     host_unlock(&state_lock);
     set_status("Signing in...");
     if (http_login(username, password, token, sizeof token)) {
@@ -323,6 +324,7 @@ static void ywo_worker(void *unused) {
         goto done;
     }
     memset(password, 0, sizeof password);
+    if (stopping()) goto revoke;
     host_lock(&state_lock);
     snprintf(current_user, sizeof current_user, "%s", username);
     snprintf(session_token, sizeof session_token, "%s", token);
@@ -340,7 +342,11 @@ static void ywo_worker(void *unused) {
             else host_sleep_ns(10000000);
         }
         y_close(s);
-        host_lock(&state_lock); active_socket = Y_INVALID; is_connected = 0; player_count = 0; host_unlock(&state_lock);
+        host_lock(&state_lock);
+        active_socket = Y_INVALID; is_connected = 0; player_count = 0;
+        memset(player_ids, 0, sizeof player_ids); memset(player_names, 0, sizeof player_names);
+        host_unlock(&state_lock);
+        set_status(stopping() ? "Disconnected" : "Connection lost");
     }
 revoke:
     /* Revoke the session on the local server. */
@@ -362,7 +368,7 @@ done:
     memset(password, 0, sizeof password);
     memset(token, 0, sizeof token);
     host_lock(&state_lock); worker_active = 0; active_socket = Y_INVALID; is_connected = 0; host_unlock(&state_lock);
-    if (!stopping()) set_status("Disconnected");
+    if (stopping()) set_status("Disconnected");
 }
 void ywo_client_connect(const char *username, const char *password) {
     if (!username || !password || strlen(username) < 3 || strlen(username) > 24 ||
