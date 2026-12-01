@@ -46,6 +46,8 @@ static char session_token[256];
 static YSocket active_socket = Y_INVALID;
 static char pending_user[32], pending_password[129];
 static int ignore_own_join;
+static uint8_t ws_initial[4096];
+static size_t ws_initial_len, ws_initial_pos;
 
 static void set_status(const char *s) {
     host_lock(&state_lock);
@@ -188,7 +190,14 @@ static YSocket websocket_connect(const char *token) {
         got += k; response[got] = 0;
         if (strstr(response, "\r\n\r\n")) break;
     }
-    int ok = strstr(response, " 101 ") != NULL;
+    char *hend = strstr(response, "\r\n\r\n");
+    int ok = strstr(response, " 101 ") != NULL && hend != NULL;
+    ws_initial_len = ws_initial_pos = 0;
+    if (ok) {
+        size_t extra = (size_t)(got - (int)(hend + 4 - response));
+        if (extra <= sizeof ws_initial) { memcpy(ws_initial, hend + 4, extra); ws_initial_len = extra; }
+        else ok = 0;
+    }
     memset(response, 0, sizeof response);
     if (!ok) { y_close(s); return Y_INVALID; }
     return s;
@@ -204,16 +213,26 @@ static int ws_send_text(YSocket s, const char *text) {
     for (size_t i = 0; i < n; i++) frame[6 + i] = (uint8_t)text[i] ^ mask[i & 3];
     return send_all(s, frame, 6 + n);
 }
+static int ws_recv_all(YSocket s, void *data, size_t n) {
+    uint8_t *p = data;
+    if (ws_initial_pos < ws_initial_len) {
+        size_t take = ws_initial_len - ws_initial_pos;
+        if (take > n) take = n;
+        memcpy(p, ws_initial + ws_initial_pos, take);
+        ws_initial_pos += take; p += take; n -= take;
+    }
+    return n ? recv_all(s, p, n) : 0;
+}
 static int ws_read_text(YSocket s, char *out, size_t cap) {
     uint8_t h[2];
-    if (recv_all(s, h, 2)) return -1;
+    if (ws_recv_all(s, h, 2)) return -1;
     uint64_t n = h[1] & 0x7f;
-    if (n == 126) { uint8_t b[2]; if (recv_all(s,b,2)) return -1; n = ((uint64_t)b[0]<<8)|b[1]; }
-    else if (n == 127) { uint8_t b[8]; if (recv_all(s,b,8)) return -1; n=0; for(int i=0;i<8;i++) n=(n<<8)|b[i]; }
+    if (n == 126) { uint8_t b[2]; if (ws_recv_all(s,b,2)) return -1; n = ((uint64_t)b[0]<<8)|b[1]; }
+    else if (n == 127) { uint8_t b[8]; if (ws_recv_all(s,b,8)) return -1; n=0; for(int i=0;i<8;i++) n=(n<<8)|b[i]; }
     if (n >= cap || n > YWO_MAX_FRAME) return -1;
     uint8_t mask[4];
-    if ((h[1] & 0x80) && recv_all(s, mask, 4)) return -1;
-    if (recv_all(s, out, (size_t)n)) return -1;
+    if ((h[1] & 0x80) && ws_recv_all(s, mask, 4)) return -1;
+    if (ws_recv_all(s, out, (size_t)n)) return -1;
     if (h[1] & 0x80) for (size_t i=0;i<(size_t)n;i++) out[i] ^= mask[i&3];
     out[n] = 0;
     if ((h[0] & 0x0f) == 8) return -1;
