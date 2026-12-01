@@ -38,6 +38,7 @@ typedef int YSocket;
 #define YWO_PORT "8080"
 #define YWO_MAX_HTTP (64 * 1024)
 #define YWO_MAX_FRAME (64 * 1024)
+#define YWO_MAX_PLAYERS 32
 
 static HostLock state_lock = HOST_LOCK_INIT;
 static int is_connected, should_stop, player_count, worker_active;
@@ -46,6 +47,7 @@ static char session_token[256];
 static YSocket active_socket = Y_INVALID;
 static char pending_user[32], pending_password[129];
 static char own_player_id[64];
+static char player_ids[YWO_MAX_PLAYERS][64], player_names[YWO_MAX_PLAYERS][32];
 static uint8_t ws_initial[4096];
 static size_t ws_initial_len, ws_initial_pos;
 static HostLock ws_send_lock = HOST_LOCK_INIT;
@@ -243,21 +245,65 @@ static int ws_read_text(YSocket s, char *out, size_t cap) {
     if ((h[0] & 0x0f) == 9) { /* pong the server's ping */ ws_send_text(s, "{\"type\":\"pong\"}"); return 0; }
     return (h[0] & 0x0f) == 1 ? (int)n : 0;
 }
+static void roster_add_locked(const char *id, const char *name) {
+    for (int i = 0; i < YWO_MAX_PLAYERS; i++) {
+        if (player_ids[i][0] && !strcmp(player_ids[i], id)) {
+            snprintf(player_names[i], sizeof player_names[i], "%s", name);
+            return;
+        }
+    }
+    for (int i = 0; i < YWO_MAX_PLAYERS; i++) if (!player_ids[i][0]) {
+        snprintf(player_ids[i], sizeof player_ids[i], "%s", id);
+        snprintf(player_names[i], sizeof player_names[i], "%s", name);
+        return;
+    }
+}
+static void roster_remove_locked(const char *id) {
+    for (int i = 0; i < YWO_MAX_PLAYERS; i++) if (player_ids[i][0] && !strcmp(player_ids[i], id)) {
+        player_ids[i][0] = 0; player_names[i][0] = 0; return;
+    }
+}
 static void consume_event(const char *json) {
     if (strstr(json, "\"type\":\"welcome\"")) {
         int count = 0;
         json_string(json, "player_id", own_player_id, sizeof own_player_id);
         const char *p = strstr(json, "\"players\":[");
-        if (p) while ((p = strstr(p, "\"player_id\""))) { count++; p += 11; }
-        host_lock(&state_lock); player_count = count + 1; is_connected = 1;
+        host_lock(&state_lock);
+        memset(player_ids, 0, sizeof player_ids);
+        memset(player_names, 0, sizeof player_names);
+        if (p) {
+            while ((p = strstr(p, "\"player_id\":\"")) != NULL) {
+                char id[64], name[32];
+                if (json_string(p, "player_id", id, sizeof id) || json_string(p, "username", name, sizeof name)) break;
+                roster_add_locked(id, name);
+                count++;
+                p += 13;
+            }
+        }
+        roster_add_locked(own_player_id, current_user);
+        player_count = count + 1; is_connected = 1;
         snprintf(state_text, sizeof state_text, "Connected to Sakura Ordinary Street");
         host_unlock(&state_lock);
     } else if (strstr(json, "\"type\":\"player_joined\"")) {
-        char joined_id[64];
-        if (!json_string(json, "player_id", joined_id, sizeof joined_id) && !strcmp(joined_id, own_player_id)) return;
-        host_lock(&state_lock); player_count++; host_unlock(&state_lock);
+        char joined_id[64], joined_name[32];
+        if (!json_string(json, "player_id", joined_id, sizeof joined_id) &&
+            strcmp(joined_id, own_player_id) &&
+            !json_string(json, "username", joined_name, sizeof joined_name)) {
+            host_lock(&state_lock);
+            roster_add_locked(joined_id, joined_name);
+            player_count = 0;
+            for (int i = 0; i < YWO_MAX_PLAYERS; i++) if (player_ids[i][0]) player_count++;
+            host_unlock(&state_lock);
+        }
     } else if (strstr(json, "\"type\":\"player_left\"")) {
-        host_lock(&state_lock); if (player_count > 1) player_count--; host_unlock(&state_lock);
+        char left_id[64];
+        if (!json_string(json, "player_id", left_id, sizeof left_id)) {
+            host_lock(&state_lock);
+            roster_remove_locked(left_id);
+            player_count = 0;
+            for (int i = 0; i < YWO_MAX_PLAYERS; i++) if (player_ids[i][0]) player_count++;
+            host_unlock(&state_lock);
+        }
     } else if (strstr(json, "\"type\":\"error\"")) {
         char e[120]; if (!json_string(json, "message", e, sizeof e)) set_status(e);
     }
@@ -360,3 +406,15 @@ int ywo_client_connected(void) { host_lock(&state_lock); int v=is_connected; hos
 int ywo_client_player_count(void) { host_lock(&state_lock); int v=player_count; host_unlock(&state_lock); return v; }
 void ywo_client_status(char *out, size_t n) { if (!out || !n) return; host_lock(&state_lock); snprintf(out,n,"%s",state_text); host_unlock(&state_lock); }
 void ywo_client_username(char *out, size_t n) { if (!out || !n) return; host_lock(&state_lock); snprintf(out,n,"%s",current_user); host_unlock(&state_lock); }
+void ywo_client_roster(char *out, size_t n) {
+    if (!out || !n) return;
+    out[0] = 0;
+    host_lock(&state_lock);
+    size_t used = 0;
+    for (int i = 0; i < YWO_MAX_PLAYERS; i++) if (player_names[i][0]) {
+        int k = snprintf(out + used, n - used, "%s%s", used ? ", " : "", player_names[i]);
+        if (k < 0 || (size_t)k >= n - used) break;
+        used += (size_t)k;
+    }
+    host_unlock(&state_lock);
+}
