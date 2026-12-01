@@ -13,4 +13,5 @@ int ywo_client_connected(void);
 int ywo_client_player_count(void);
 void ywo_client_status(char *out, size_t size);
 void ywo_client_username(char *out, size_t size);
+void ywo_client_roster(char *out, size_t size);
 #endif
