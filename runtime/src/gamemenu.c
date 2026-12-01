@@ -85,6 +85,7 @@ static int dy_hold;
 static char diary_back[64];
 static int dy_back;  /* 1: the list has the back row (gamemenu_diary_begin's `back` not NULL) */
 static void changed(void);
+static void toast(const char *msg);
 
 int gamemenu_prompting(void) { return __atomic_load_n(&prompting, __ATOMIC_ACQUIRE); }
 
@@ -3337,6 +3338,7 @@ static void draw_online_page(const UiCanvas *c, const GameMenuInfo *in) {
     char mmo_status[160], mmo_button[20];
     ywo_client_status(mmo_status, sizeof mmo_status);
     snprintf(mmo_button, sizeof mmo_button, "%s", ywo_client_connected() ? "Disconnect" : "Connect");
+    if (ywo_client_connected()) snprintf(mmo_status, sizeof mmo_status, "Connected · %d player(s)", ywo_client_player_count());
     ui_text_in(c, UI_GOTHIC_700, 15, px, my, 220, 44, 0, "Yo-Kai World Online", PLUM);
     ui_text_in(c, UI_GOTHIC_500, 14, px + 230, my, 500, 44, 0, mmo_status, MUTED);
     float mbw = ui_text_w(UI_ROUNDED_800, 15, mmo_button) + 32, mbx = x + w - 24 - mbw;
@@ -4013,6 +4015,23 @@ static void draw_prompt(const UiCanvas *c, const GameMenuInfo *in, float W, floa
     int cur, sel, chars = 0;
     textin_read(&prompt_text, text, sizeof text, &cur, &sel);
     for (const char *p = text; *p; p++) chars += ((unsigned char)*p & 0xC0) != 0x80;
+    char display[TEXTIN_MAX];
+    const int password_field = !strcmp(prompt_label, "Password");
+    if (password_field) {
+        int shown = 0, masked_cursor = 0, masked_sel = 0;
+        for (int i = 0; text[i] && shown + 1 < (int)sizeof display; ) {
+            if (i < cur) masked_cursor = shown + 1;
+            if (i < sel) masked_sel = shown + 1;
+            display[shown++] = '*';
+            unsigned char ch = (unsigned char)text[i++];
+            while (text[i] && ((unsigned char)text[i] & 0xC0) == 0x80) i++;
+            (void)ch;
+        }
+        display[shown] = 0;
+        if (cur <= 0) masked_cursor = 0;
+        if (sel <= 0) masked_sel = 0;
+        cur = masked_cursor; sel = masked_sel;
+    } else snprintf(display, sizeof display, "%s", text);
     ui_box(c, bx, y, bw, fh, 14, WHITE, typing ? 3 : 2, typing ? PLUM : LINE);
     hit_add(bx, y, bw, fh, HIT_PROMPT_FIELD, 0, 0);
     char count[24] = "";
@@ -4020,7 +4039,7 @@ static void draw_prompt(const UiCanvas *c, const GameMenuInfo *in, float W, floa
     float cw = ui_text_w(UI_GOTHIC_700, 17, count);
     ui_text_in(c, UI_GOTHIC_700, 17, bx + bw - 20 - cw, y, cw, fh, 2, count, MUTED);
     if (!text[0]) ui_text_in(c, UI_ROUNDED_800, 32, bx + 20 + 6, y, 0, fh, 0, prompt_fallback, LILAC);  /* the default */
-    ui_text_edit(c, UI_ROUNDED_800, 32, bx + 20, y + (fh - 32 * 1.3f) / 2, bw - 40 - cw - 16, 32 * 1.3f, 1, text,
+    ui_text_edit(c, UI_ROUNDED_800, 32, bx + 20, y + (fh - 32 * 1.3f) / 2, bw - 40 - cw - 16, 32 * 1.3f, 1, display,
                  typing ? cur : -1, typing ? sel : -1, INK, PLUM, RING);
     if (typing) {
         draw_text_box[0] = bx, draw_text_box[1] = y, draw_text_box[2] = bw, draw_text_box[3] = fh;
