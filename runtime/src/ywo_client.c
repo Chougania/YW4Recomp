@@ -130,9 +130,25 @@ static int json_string(const char *json, const char *key, char *out, size_t cap)
 static int http_login(const char *username, const char *password, char *token, size_t token_cap) {
     YSocket s = connect_loopback();
     if (s == Y_INVALID) return -1;
-    char body[512], req[1200], response[YWO_MAX_HTTP];
-    snprintf(body, sizeof body, "{\"username\":\"%s\",\"password\":\"%s\"}", username, password);
-    int bn = (int)strlen(body);
+    char body[1024], req[1400], response[YWO_MAX_HTTP];
+    size_t bp = 0;
+    const char *fields[2] = {username, password};
+    const char *names[2] = {"username", "password"};
+    for (int f = 0; f < 2; f++) {
+        int k = snprintf(body + bp, sizeof body - bp, "%s\"%s\":\"", f ? "," : "{", names[f]);
+        if (k < 0 || (size_t)k >= sizeof body - bp) { y_close(s); return -1; }
+        bp += (size_t)k;
+        for (const unsigned char *p = (const unsigned char *)fields[f]; *p; p++) {
+            char esc[7]; const char *v = (const char *)p; size_t n = 1;
+            if (*p == '"' || *p == '\\') { esc[0] = '\\'; esc[1] = (char)*p; n = 2; v = esc; }
+            else if (*p < 0x20) { snprintf(esc, sizeof esc, "\\u%04x", *p); n = 6; v = esc; }
+            if (bp + n + 4 >= sizeof body) { y_close(s); return -1; }
+            memcpy(body + bp, v, n); bp += n;
+        }
+        body[bp++] = '"';
+    }
+    body[bp++] = '}'; body[bp] = 0;
+    int bn = (int)bp;
     int rn = snprintf(req, sizeof req,
         "POST /api/v1/auth/login HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n"
         "Content-Type: application/json\r\nConnection: close\r\nContent-Length: %d\r\n\r\n%s", bn, body);
