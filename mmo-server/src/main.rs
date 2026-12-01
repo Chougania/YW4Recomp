@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{sqlite::{SqliteConnectOptions, SqlitePoolOptions}, SqlitePool};
 use std::{collections::HashMap, env, net::SocketAddr, str::FromStr, sync::Arc, time::{SystemTime, UNIX_EPOCH}};
 use tokio::sync::{broadcast, RwLock};
-use tower_http::trace::TraceLayer;
+use tower_http::{services::ServeDir, trace::TraceLayer};
 use tracing::{error, info};
 use uuid::Uuid;
 
@@ -85,7 +85,10 @@ async fn main() {
         .route("/health", get(health))
         .route("/api/v1/auth/register", post(register))
         .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/me", get(me))
+        .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/world/ws", get(world_ws))
+        .fallback_service(ServeDir::new("web").append_index_html_on_directories(true))
         .layer(TraceLayer::new_for_http())
         .with_state(state);
 
@@ -114,19 +117,13 @@ async fn initialize_database(db: &SqlitePool) -> Result<(), sqlx::Error> {
 }
 
 async fn health() -> impl IntoResponse {
-    Json(serde_json::json!({"status":"ok","service":"yo-kai-world-online","version":"0.1.0"}))
+    Json(serde_json::json!({"status":"ok","service":"yo-kai-world-online","version":"0.2.0"}))
 }
 
 async fn register(State(state): State<AppState>, Json(body): Json<Credentials>)
     -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     let username = body.username.trim();
-    if !(3..=24).contains(&username.chars().count())
-        || !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-        return Err(api_error(StatusCode::BAD_REQUEST, "Username must be 3-24 characters (letters, numbers, _ or -)."));
-    }
-    if !(12..=128).contains(&body.password.len()) {
-        return Err(api_error(StatusCode::BAD_REQUEST, "Password must contain 12-128 bytes."));
-    }
+    validate_credentials(username, &body.password)?;
     let salt = SaltString::generate(&mut OsRng);
     let hash = Argon2::default().hash_password(body.password.as_bytes(), &salt)
         .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Password hashing failed."))?.to_string();
@@ -149,6 +146,19 @@ async fn register(State(state): State<AppState>, Json(body): Json<Credentials>)
     })))
 }
 
+fn validate_credentials(username: &str, password: &str)
+    -> Result<(), (StatusCode, Json<ApiError>)> {
+    if !(3..=24).contains(&username.chars().count())
+        || !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err(api_error(StatusCode::BAD_REQUEST,
+            "Username must be 3-24 characters (letters, numbers, _ or -)."));
+    }
+    if !(12..=128).contains(&password.len()) {
+        return Err(api_error(StatusCode::BAD_REQUEST, "Password must contain 12-128 bytes."));
+    }
+    Ok(())
+}
+
 async fn login(State(state): State<AppState>, Json(body): Json<Credentials>)
     -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     let row = sqlx::query_as::<_, (String, String, String)>(
@@ -168,6 +178,25 @@ async fn login(State(state): State<AppState>, Json(body): Json<Credentials>)
     Ok(Json(AuthResponse { account_id, username, token, expires_in_seconds: SESSION_SECONDS }))
 }
 
+async fn me(State(state): State<AppState>, headers: HeaderMap)
+    -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
+    let (account_id, username) = authenticate(&headers, &state.db).await
+        .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, "Please sign in again."))?;
+    let created_at: i64 = sqlx::query_scalar("SELECT created_at FROM accounts WHERE id = ?")
+        .bind(&account_id).fetch_one(&state.db).await
+        .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Database operation failed."))?;
+    Ok(Json(serde_json::json!({
+        "account_id": account_id, "username": username, "created_at": created_at
+    })))
+}
+
+async fn logout(State(state): State<AppState>, headers: HeaderMap) -> StatusCode {
+    let Some(token) = bearer_token(&headers) else { return StatusCode::NO_CONTENT; };
+    let hash = hex::encode(Sha256::digest(token.as_bytes()));
+    let _ = sqlx::query("DELETE FROM sessions WHERE token_hash = ?").bind(hash).execute(&state.db).await;
+    StatusCode::NO_CONTENT
+}
+
 async fn create_session(db: &SqlitePool, account_id: &str) -> Result<String, sqlx::Error> {
     let mut random = [0u8; 32];
     OsRng.fill_bytes(&mut random);
@@ -178,9 +207,12 @@ async fn create_session(db: &SqlitePool, account_id: &str) -> Result<String, sql
     Ok(token)
 }
 
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+}
+
 async fn authenticate(headers: &HeaderMap, db: &SqlitePool) -> Option<(String, String)> {
-    let raw = headers.get(AUTHORIZATION)?.to_str().ok()?;
-    let token = raw.strip_prefix("Bearer ")?;
+    let token = bearer_token(headers)?;
     let hash = hex::encode(Sha256::digest(token.as_bytes()));
     sqlx::query_as::<_, (String, String)>(
         "SELECT accounts.id, accounts.username FROM sessions
