@@ -961,6 +961,12 @@ static void online_use(int i, int dir) {
     case ON_DISCORD:
         if (dir == 0 || (dir > 0) != discord_enabled()) discord_toggle(), settings_save();
         break;
+    case ON_MMO:
+        if (dir == 0) {
+            if (ywo_client_connected()) ywo_client_disconnect();
+            else gamemenu_name_edit("Yo-Kai World Online - username", 24, "", "", mmo_username_done);
+        }
+        break;
     }
     changed();
 }
